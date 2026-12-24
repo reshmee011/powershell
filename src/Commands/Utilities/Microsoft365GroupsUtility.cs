@@ -3,6 +3,7 @@ using PnP.PowerShell.Commands.Model;
 using PnP.PowerShell.Commands.Utilities.REST;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
@@ -51,7 +52,7 @@ namespace PnP.PowerShell.Commands.Utilities
                 {
                     foreach (var chunk in chunks)
                     {
-                        var ownerResults = GraphBatchUtility.GetObjectCollectionBatched<Microsoft365User>(requestHelper, chunk.ToArray(), "/groups/{0}/owners");
+                        var ownerResults = GraphBatchUtility.GetObjectCollectionBatched<Microsoft365User>(requestHelper, chunk.ToArray(), $"/groups/{{0}}/owners?$select={string.Join(",", DefaultUserProperties)}");
                         foreach (var ownerResult in ownerResults.Results)
                         {
                             items.First(i => i.Id.ToString() == ownerResult.Key).Owners = ownerResult.Value;
@@ -232,7 +233,7 @@ namespace PnP.PowerShell.Commands.Utilities
             var items = new List<Microsoft365Group>();
             var errors = new List<Exception>();
             var dateLimit = DateTime.UtcNow;
-            var dateStr = dateLimit.AddDays(limit).ToString("yyyy-MM-ddTHH:mm:ssZ");
+            var dateStr = dateLimit.AddDays(limit).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture);
 
             // This query requires ConsistencyLevel header to be set.
             var additionalHeaders = new Dictionary<string, string>();
@@ -252,7 +253,7 @@ namespace PnP.PowerShell.Commands.Utilities
                 {
                     foreach (var chunk in chunks)
                     {
-                        var ownerResults = GraphBatchUtility.GetObjectCollectionBatched<Microsoft365User>(requestHelper, chunk.ToArray(), "/groups/{0}/owners");
+                        var ownerResults = GraphBatchUtility.GetObjectCollectionBatched<Microsoft365User>(requestHelper, chunk.ToArray(), $"/groups/{{0}}/owners?$select={string.Join(",", DefaultUserProperties)}");
                         foreach (var ownerResult in ownerResults.Results)
                         {
                             items.First(i => i.Id.ToString() == ownerResult.Key).Owners = ownerResult.Value;
@@ -427,19 +428,41 @@ namespace PnP.PowerShell.Commands.Utilities
             return GetGroupMembers(requestHelper, "owners", groupId);
         }
 
-        internal static IEnumerable<Microsoft365User> GetMembers(ApiRequestHelper requestHelper, Guid groupId)
+        internal static IEnumerable<Microsoft365User> GetMembers(ApiRequestHelper requestHelper, Guid groupId, string[] select = null, bool useBeta = false)
         {
-            return GetGroupMembers(requestHelper, "members", groupId);
-        }
-        
-        internal static IEnumerable<Microsoft365User> GetTransitiveMembers(ApiRequestHelper requestHelper, Guid groupId)
-        {
-            return GetGroupMembers(requestHelper, "transitiveMembers", groupId);
+            return GetGroupMembers(requestHelper, "members", groupId, select, useBeta);
         }
 
-        private static IEnumerable<Microsoft365User> GetGroupMembers(ApiRequestHelper requestHelper, string userType, Guid groupId)
+        internal static IEnumerable<Microsoft365User> GetTransitiveMembers(ApiRequestHelper requestHelper, Guid groupId, string[] select = null, bool useBeta = false)
         {
-            var results = requestHelper.GetResultCollection<Microsoft365User>($"v1.0/groups/{groupId}/{userType}?$select=*");
+            return GetGroupMembers(requestHelper, "transitiveMembers", groupId, select, useBeta);
+        }
+
+        /// <summary>
+        /// Properties of <see cref="Microsoft365User"/> requested from Microsoft Graph for group members and owners. They are requested explicitly because Microsoft Graph does not reliably honour $select=* on these endpoints and then only returns its default property set, which does not include userType, usageLocation and proxyAddresses
+        /// </summary>
+        private static readonly string[] DefaultUserProperties = { "id", "userPrincipalName", "displayName", "givenName", "surname", "mail", "mobilePhone", "preferredLanguage", "jobTitle", "businessPhones", "officeLocation", "userType", "usageLocation", "proxyAddresses" };
+
+        /// <summary>
+        /// Retrieves the users of a group collection
+        /// </summary>
+        /// <param name="requestHelper">Graph request helper</param>
+        /// <param name="userType">Group collection to retrieve, i.e. members, transitiveMembers or owners</param>
+        /// <param name="groupId">Id of the group</param>
+        /// <param name="select">Additional properties to request from Microsoft Graph, on top of the properties of <see cref="Microsoft365User"/></param>
+        /// <param name="useBeta">Indicates if the beta endpoint should be used instead of v1.0. When used without select, Microsoft Graph returns its default set of beta properties.</param>
+        private static IEnumerable<Microsoft365User> GetGroupMembers(ApiRequestHelper requestHelper, string userType, Guid groupId, string[] select = null, bool useBeta = false)
+        {
+            var url = $"{(useBeta ? "beta" : "v1.0")}/groups/{groupId}/{userType}";
+
+            var hasSelect = select != null && select.Length > 0;
+            if (hasSelect || !useBeta)
+            {
+                var properties = DefaultUserProperties.Concat(hasSelect ? select : Array.Empty<string>()).Distinct(StringComparer.OrdinalIgnoreCase);
+                url += $"?$select={string.Join(",", properties)}";
+            }
+
+            var results = requestHelper.GetResultCollection<Microsoft365User>(url);
             return results;
         }
 
@@ -486,14 +509,14 @@ namespace PnP.PowerShell.Commands.Utilities
             var existingOwners = GetOwners(requestHelper, groupId);
             foreach (var owner in owners)
             {
-                if (existingOwners.FirstOrDefault(o => o.UserPrincipalName == owner) == null)
+                if (!existingOwners.Any(o => string.Equals(o.UserPrincipalName, owner, StringComparison.OrdinalIgnoreCase)))
                 {
                     AddOwners(requestHelper, groupId, new string[] { owner });
                 }
             }
             foreach (var existingOwner in existingOwners)
             {
-                if (!owners.Contains(existingOwner.UserPrincipalName))
+                if (!owners.Contains(existingOwner.UserPrincipalName, StringComparer.OrdinalIgnoreCase))
                 {
                     requestHelper.Delete($"v1.0/groups/{groupId}/owners/{existingOwner.Id}/$ref");
                 }
@@ -505,14 +528,14 @@ namespace PnP.PowerShell.Commands.Utilities
             var existingMembers = GetMembers(requestHelper, groupId);
             foreach (var member in members)
             {
-                if (existingMembers.FirstOrDefault(o => o.UserPrincipalName == member) == null)
+                if (!existingMembers.Any(o => string.Equals(o.UserPrincipalName, member, StringComparison.OrdinalIgnoreCase)))
                 {
                     AddMembers(requestHelper, groupId, new string[] { member });
                 }
             }
             foreach (var existingMember in existingMembers)
             {
-                if (!members.Contains(existingMember.UserPrincipalName))
+                if (!members.Contains(existingMember.UserPrincipalName, StringComparer.OrdinalIgnoreCase))
                 {
                     requestHelper.Delete($"v1.0/groups/{groupId}/members/{existingMember.Id}/$ref");
                 }

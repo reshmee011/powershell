@@ -1,11 +1,11 @@
 ---
 name: dotnet-standards
-description: C# 12 / .NET 8 and PowerShell cmdlet design rules for this repository - naming, output and error channels, parameter validation, ShouldProcess, async, culture, cross-platform and ALC constraints. Use when writing or reviewing any C# in this repo, cmdlet or otherwise.
+description: C# 14 / .NET 10 and PowerShell cmdlet design rules for this repository - naming, output and error channels, parameter validation, ShouldProcess, async, culture, cross-platform and ALC constraints. Use when writing or reviewing any C# in this repo, cmdlet or otherwise.
 ---
 
 # Playbook: dotnet-standards
 
-C# 12 / .NET 8 and PowerShell cmdlet design rules for this repository. Referenced by
+C# 14 / .NET 10 and PowerShell cmdlet design rules for this repository. Referenced by
 [`code-review`](../code-review/SKILL.md), [`new-cmdlet`](../new-cmdlet/SKILL.md) and
 [`cmdlet-scaffolder`](../cmdlet-scaffolder/SKILL.md).
 
@@ -79,9 +79,9 @@ These come from Microsoft's cmdlet development guidelines. Violations are user-f
 
 ---
 
-## C# 12 / .NET 8
+## C# 14 / .NET 10
 
-`EnforceCodeStyleInBuild` and `EnableNETAnalyzers` are on. Warnings are findings.
+`EnforceCodeStyleInBuild` and `EnableNETAnalyzers` are on. New warnings are findings.
 
 **Style**
 - **4 spaces, not tabs.** Braces on their own line (Allman), as the existing files do.
@@ -106,6 +106,9 @@ These come from Microsoft's cmdlet development guidelines. Violations are user-f
 - `StringComparison.OrdinalIgnoreCase` for identifiers, URLs and property names. Never
   culture-sensitive comparison for machine-readable strings.
 - Prefer LINQ for collection work, but not inside a loop that re-enumerates a remote collection.
+- Do not call `Contains` on an array inside a query lambda over a CSOM or PnP Core collection. C# 14
+  binds it to the `ReadOnlySpan<T>` overload, which can fail at runtime and gives no compiler warning.
+  Call `.AsEnumerable()` on the loaded collection first, as `AddDataRowsToSiteTemplate.cs` does.
 
 **Async**
 - The cmdlet pipeline is synchronous. The established pattern here is
@@ -113,7 +116,7 @@ These come from Microsoft's cmdlet development guidelines. Violations are user-f
   introduce `async void`.
 - Do not add `ConfigureAwait` churn to existing call sites.
 
-**Cross-platform** — .NET 8 on Windows, Linux and macOS
+**Cross-platform** — .NET 10 on Windows, Linux and macOS
 - `Path.Combine`, `Path.DirectorySeparatorChar`. No backslash string surgery, no drive letters.
 - Case-sensitive file systems: filename casing must match exactly.
 - Do not mix `Environment.NewLine` (what `StringBuilder.AppendLine` writes) with hardcoded `\r\n` in
@@ -142,7 +145,7 @@ These come from Microsoft's cmdlet development guidelines. Violations are user-f
 dotnet build src/PnP.PowerShell.sln
 ```
 
-Must be warning-clean. `src/Tests` is off limits — do not add or modify files there.
+No errors and no new warnings; the `NU1902`/`NU1903` package advisories are already there. `src/Tests` is off limits — do not add or modify files there.
 
 A clean build does not verify tenant behavior. Follow
 [Human in the loop](../../../AGENTS.md#human-in-the-loop) for human review, draft PRs, and

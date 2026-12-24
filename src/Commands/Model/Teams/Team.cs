@@ -1,4 +1,5 @@
 ﻿using PnP.PowerShell.Commands.Model.Graph;
+using PnP.PowerShell.Commands.Utilities.JSON;
 using System;
 using System.Collections.Generic;
 using System.Text.Json.Serialization;
@@ -55,7 +56,7 @@ namespace PnP.PowerShell.Commands.Model.Teams
         /// </summary>
         public List<TeamAppInstance> Apps { get; private set; } = new List<TeamAppInstance>();
 
-        [JsonConverter(typeof(JsonStringEnumConverter))]
+        [JsonConverter(typeof(TolerantEnumConverter<TeamSpecialization>))]
         public TeamSpecialization Specialization { get; set; }
 
         /// <summary>
@@ -83,7 +84,7 @@ namespace PnP.PowerShell.Commands.Model.Teams
         /// </summary>
         public string Description { get; set; }
 
-        [JsonConverter(typeof(JsonStringEnumConverter))]
+        [JsonConverter(typeof(TolerantEnumConverter<GroupVisibility>))]
         public GroupVisibility Visibility { get; set; }
 
         /// <summary>
@@ -143,9 +144,12 @@ namespace PnP.PowerShell.Commands.Model.Teams
         /// <summary>
         /// Team type for an optimized experience for staff in an organization, where a staff leader, like a principal, is the admin and teachers are members in a team that comes with a specialized notebook.
         /// </summary>
-        EducationStaff
+        EducationStaff,
+        /// <summary>
+        /// Indicates a value returned by Microsoft Graph that is not known by this version of PnP PowerShell.
+        /// </summary>
+        UnknownFutureValue = 7
     }
-
 
     public class JoinedTeam
     {
